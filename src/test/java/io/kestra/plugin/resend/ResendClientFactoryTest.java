@@ -16,7 +16,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-
 import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.junit.annotations.KestraTest;
 import io.kestra.core.models.property.Property;
@@ -81,6 +80,8 @@ class ResendClientFactoryTest {
         assertThat(messages(e), not(containsString("proxy.username")));
         assertThat(connectRequests, not(empty()));
         assertThat(connectRequests, everyItem(startsWith("CONNECT api.resend.com:443")));
+        assertThat(proxyAuthHeaders, not(empty()));
+        assertThat(proxyAuthHeaders, hasSize(connectRequests.size()));
         assertThat(proxyAuthHeaders, everyItem(is(basic(USER, PASSWORD))));
     }
 
@@ -94,9 +95,12 @@ class ResendClientFactoryTest {
             .proxy(proxy(USER, PASSWORD))
             .build();
 
-        assertThrows(Exception.class, () -> task.run(runContextFactory.of()));
+        var e = assertThrows(Exception.class, () -> task.run(runContextFactory.of()));
 
+        assertThat(messages(e), not(containsString("proxy.username")));
         assertThat(connectRequests, not(empty()));
+        assertThat(proxyAuthHeaders, not(empty()));
+        assertThat(proxyAuthHeaders, hasSize(connectRequests.size()));
         assertThat(proxyAuthHeaders, everyItem(is(basic(USER, PASSWORD))));
     }
 
