@@ -14,12 +14,14 @@ import com.resend.services.emails.model.CreateEmailOptions;
 import com.resend.services.emails.model.CreateEmailResponse;
 import com.resend.services.emails.model.Tag;
 
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.models.tasks.RunnableTask;
 import io.kestra.core.models.tasks.Task;
 import io.kestra.core.runners.RunContext;
+import io.kestra.plugin.resend.ResendClientFactory;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
@@ -112,6 +114,30 @@ import io.kestra.core.models.annotations.PluginProperty;
                       X-Source: "kestra-flow"
                     scheduledAt: "2024-08-05T11:52:01.858Z"
                     apiKey: "{{ secret('RESEND_API_KEY') }}"
+                """
+        ),
+        @Example(
+            full = true,
+            title = "Send an email through an authenticated HTTP proxy",
+            code = """
+                id: send_email_via_proxy
+                namespace: company.team
+
+                tasks:
+                  - id: notify
+                    type: io.kestra.plugin.resend.email.Send
+                    from: "your-email@example.com"
+                    to:
+                      - "demo@example.com"
+                    subject: "Welcome!"
+                    html: "<h1>Hello</h1>"
+                    apiKey: "{{ secret('RESEND_API_KEY') }}"
+                    proxy:
+                      type: HTTP
+                      address: "proxy.example.com"
+                      port: 3128
+                      username: "{{ secret('PROXY_USERNAME') }}"
+                      password: "{{ secret('PROXY_PASSWORD') }}"
                 """
         )
     }
@@ -219,9 +245,19 @@ public class Send extends Task implements RunnableTask<Send.Output> {
     @PluginProperty(group = "advanced")
     private Property<List<Tag>> tags;
 
+    @Schema(
+        title = "Proxy configuration",
+        description = """
+            Optional HTTP or SOCKS proxy used to reach the Resend API. Set `type` explicitly to `HTTP` or `SOCKS` \
+            (it defaults to `DIRECT`, which is rejected when `address` is set) and provide `address` and `port`. \
+            `username` and `password` enable Basic proxy authentication and are only supported for `HTTP` proxies."""
+    )
+    @PluginProperty(group = "connection")
+    private ProxyConfiguration proxy;
+
     @Override
     public Output run(RunContext runContext) throws Exception {
-        Resend resend = new Resend(runContext.render(apiKey).as(String.class).orElseThrow());
+        Resend resend = ResendClientFactory.create(runContext, apiKey, proxy);
 
         CreateEmailOptions.Builder params = CreateEmailOptions.builder()
             .from(runContext.render(from).as(String.class).orElseThrow())
