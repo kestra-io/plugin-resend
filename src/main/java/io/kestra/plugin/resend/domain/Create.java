@@ -103,14 +103,15 @@ public class Create extends Task implements RunnableTask<Create.Output> {
         description = """
             Optional HTTP or SOCKS proxy used to reach the Resend API. Set `type` explicitly to `HTTP` or `SOCKS` \
             (it defaults to `DIRECT`, which is rejected when `address` is set) and provide `address` and `port`. \
-            `username` and `password` enable Basic proxy authentication and are only supported for `HTTP` proxies."""
+            `username` and `password` enable Basic proxy authentication and are only supported for `HTTP` proxies. \
+            Without `proxy`, the task connects directly and does not use global or JVM proxy settings."""
     )
     @PluginProperty(group = "connection")
     private ProxyConfiguration proxy;
 
     @Override
     public Output run(RunContext runContext) throws Exception {
-        Resend resend = ResendClientFactory.create(runContext, apiKey, proxy);
+        var resend = ResendClientFactory.create(runContext, apiKey, proxy);
 
         CreateDomainOptions options = CreateDomainOptions.builder()
             .name(runContext.render(name).as(String.class).orElseThrow())

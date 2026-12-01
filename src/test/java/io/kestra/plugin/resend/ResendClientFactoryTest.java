@@ -16,12 +16,14 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import com.resend.services.emails.model.CreateEmailOptions;
 
 import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.junit.annotations.KestraTest;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContextFactory;
+import io.kestra.core.utils.IdUtils;
+import io.kestra.plugin.resend.domain.Create;
+import io.kestra.plugin.resend.email.Send;
 
 import jakarta.inject.Inject;
 
@@ -31,55 +33,85 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @KestraTest
 class ResendClientFactoryTest {
-    private static final String BASE_URL = "http://resend.invalid";
+    private static final String USER = "user";
+    private static final String PASSWORD = "s3cret-pass";
 
     @Inject
     private RunContextFactory runContextFactory;
 
     private ServerSocket server;
+    private final List<Socket> sockets = new CopyOnWriteArrayList<>();
+    private final List<String> connectRequests = new CopyOnWriteArrayList<>();
     private final List<String> proxyAuthHeaders = new CopyOnWriteArrayList<>();
 
     @BeforeEach
     void startProxy() throws IOException {
         server = new ServerSocket(0, 10, InetAddress.getLoopbackAddress());
-        var thread = new Thread(() -> {
+        var acceptor = new Thread(() -> {
             while (!server.isClosed()) {
                 try {
                     var socket = server.accept();
-                    new Thread(() -> serve(socket)).start();
+                    sockets.add(socket);
+                    var handler = new Thread(() -> serve(socket));
+                    handler.setDaemon(true);
+                    handler.start();
                 } catch (IOException e) {
                     return;
                 }
             }
         });
-        thread.setDaemon(true);
-        thread.start();
+        acceptor.setDaemon(true);
+        acceptor.start();
     }
 
     @AfterEach
     void stopProxy() throws IOException {
         server.close();
+        for (var socket : sockets) {
+            socket.close();
+        }
     }
 
     @Test
-    void sendsThroughProxyAfter407Challenge() throws Exception {
-        var resend = ResendClientFactory.create(runContextFactory.of(), Property.ofValue("re_key"), proxy("user", "secret"), BASE_URL);
+    void sendConnectsThroughProxyWithPreemptiveAuth() {
+        var task = send(proxy(USER, PASSWORD));
 
-        var response = resend.emails().send(email());
+        var e = assertThrows(Exception.class, () -> task.run(runContextFactory.of()));
 
-        assertThat(response.getId(), is("fake-id"));
-        assertThat(proxyAuthHeaders, hasSize(2));
-        assertThat(proxyAuthHeaders.get(0), is(""));
-        assertThat(proxyAuthHeaders.get(1), is(basic("user", "secret")));
+        assertThat(messages(e), not(containsString("proxy.username")));
+        assertThat(connectRequests, not(empty()));
+        assertThat(connectRequests, everyItem(startsWith("CONNECT api.resend.com:443")));
+        assertThat(proxyAuthHeaders, everyItem(is(basic(USER, PASSWORD))));
     }
 
     @Test
-    void wrongPasswordFailsWithoutLooping() throws Exception {
-        var resend = ResendClientFactory.create(runContextFactory.of(), Property.ofValue("re_key"), proxy("user", "wrong"), BASE_URL);
+    void createConnectsThroughProxyWithPreemptiveAuth() {
+        var task = Create.builder()
+            .id(IdUtils.create())
+            .type(Create.class.getName())
+            .apiKey(Property.ofValue("re_key"))
+            .name(Property.ofValue("example.com"))
+            .proxy(proxy(USER, PASSWORD))
+            .build();
 
-        assertThrows(Exception.class, () -> resend.emails().send(email()));
+        assertThrows(Exception.class, () -> task.run(runContextFactory.of()));
 
-        assertThat(proxyAuthHeaders, hasSize(2));
+        assertThat(connectRequests, not(empty()));
+        assertThat(proxyAuthHeaders, everyItem(is(basic(USER, PASSWORD))));
+    }
+
+    @Test
+    void wrongPasswordFailsOnceWithActionableMessage() {
+        var task = send(proxy(USER, "wrong-pass"));
+
+        var e = assertThrows(Exception.class, () -> task.run(runContextFactory.of()));
+
+        var message = messages(e);
+        assertThat(message, containsString("proxy.username"));
+        assertThat(message, containsString("proxy.password"));
+        assertThat(message, not(containsString("wrong-pass")));
+        assertThat(connectRequests, hasSize(1));
+        assertThat(proxyAuthHeaders, contains(basic(USER, "wrong-pass")));
     }
 
     @Test
@@ -114,20 +146,33 @@ class ResendClientFactoryTest {
             .type(Property.ofValue(Proxy.Type.SOCKS))
             .address(Property.ofValue("localhost"))
             .port(Property.ofValue(1080))
-            .username(Property.ofValue("user"))
-            .password(Property.ofValue("secret"))
+            .username(Property.ofValue(USER))
+            .password(Property.ofValue(PASSWORD))
             .build();
 
         var e = assertThrows(IllegalArgumentException.class,
             () -> ResendClientFactory.create(runContextFactory.of(), Property.ofValue("re_key"), proxy));
 
         assertThat(e.getMessage(), containsString("HTTP proxies"));
-        assertThat(e.getMessage(), not(containsString("secret")));
+        assertThat(e.getMessage(), not(containsString(PASSWORD)));
     }
 
     @Test
     void withoutProxyBuildsDefaultClient() throws Exception {
         assertThat(ResendClientFactory.create(runContextFactory.of(), Property.ofValue("re_key"), null), notNullValue());
+    }
+
+    private Send send(ProxyConfiguration proxy) {
+        return Send.builder()
+            .id(IdUtils.create())
+            .type(Send.class.getName())
+            .apiKey(Property.ofValue("re_key"))
+            .from(Property.ofValue("from@example.com"))
+            .to(Property.ofValue(List.of("to@example.com")))
+            .subject(Property.ofValue("hello"))
+            .text(Property.ofValue("hello"))
+            .proxy(proxy)
+            .build();
     }
 
     private ProxyConfiguration proxy(String username, String password) {
@@ -140,13 +185,12 @@ class ResendClientFactoryTest {
             .build();
     }
 
-    private static CreateEmailOptions email() {
-        return CreateEmailOptions.builder()
-            .from("from@example.com")
-            .to("to@example.com")
-            .subject("hello")
-            .text("hello")
-            .build();
+    private static String messages(Throwable e) {
+        var sb = new StringBuilder();
+        for (var t = e; t != null; t = t.getCause()) {
+            sb.append(t.getMessage()).append(" | ");
+        }
+        return sb.toString();
     }
 
     private static String basic(String user, String password) {
@@ -157,35 +201,28 @@ class ResendClientFactoryTest {
         try (socket) {
             var in = new BufferedInputStream(socket.getInputStream());
             var out = socket.getOutputStream();
-            while (true) {
-                var requestLine = readLine(in);
-                if (requestLine == null || requestLine.isEmpty()) {
-                    return;
-                }
-                var contentLength = 0;
-                var proxyAuth = "";
-                String line;
-                while ((line = readLine(in)) != null && !line.isEmpty()) {
-                    var lower = line.toLowerCase();
-                    if (lower.startsWith("content-length:")) {
-                        contentLength = Integer.parseInt(line.substring(15).trim());
-                    } else if (lower.startsWith("proxy-authorization:")) {
-                        proxyAuth = line.substring(20).trim();
-                    }
-                }
-                in.readNBytes(contentLength);
-                proxyAuthHeaders.add(proxyAuth);
-
-                String response;
-                if (proxyAuth.equals(basic("user", "secret"))) {
-                    var body = "{\"id\":\"fake-id\"}";
-                    response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + body.length() + "\r\n\r\n" + body;
-                } else {
-                    response = "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"test\"\r\nContent-Length: 0\r\n\r\n";
-                }
-                out.write(response.getBytes(StandardCharsets.UTF_8));
-                out.flush();
+            var requestLine = readLine(in);
+            if (requestLine == null || requestLine.isEmpty()) {
+                return;
             }
+            var proxyAuth = "";
+            String line;
+            while ((line = readLine(in)) != null && !line.isEmpty()) {
+                if (line.toLowerCase().startsWith("proxy-authorization:")) {
+                    proxyAuth = line.substring(20).trim();
+                }
+            }
+            connectRequests.add(requestLine);
+            if (!proxyAuth.isEmpty()) {
+                proxyAuthHeaders.add(proxyAuth);
+            }
+
+            if (proxyAuth.equals(basic(USER, PASSWORD))) {
+                out.write("HTTP/1.1 200 Connection established\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+            } else {
+                out.write("HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"test\"\r\nContent-Length: 0\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+            }
+            out.flush();
         } catch (IOException ignored) {
             // client closed the connection
         }

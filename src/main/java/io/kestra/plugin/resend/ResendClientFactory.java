@@ -3,6 +3,7 @@ package io.kestra.plugin.resend;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
+import java.nio.charset.StandardCharsets;
 
 import com.resend.Resend;
 import com.resend.core.net.impl.HttpClient;
@@ -13,7 +14,6 @@ import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContext;
 
 import okhttp3.Credentials;
-import okhttp3.OkHttpClient;
 
 public final class ResendClientFactory {
     private static final String PROXY_AUTHORIZATION = "Proxy-Authorization";
@@ -21,16 +21,12 @@ public final class ResendClientFactory {
     private ResendClientFactory() {
     }
 
-    public static Resend create(RunContext runContext, Property<String> apiKey, ProxyConfiguration proxy) throws IllegalVariableEvaluationException, IOException {
-        return create(runContext, apiKey, proxy, null);
-    }
-
-    static Resend create(RunContext runContext, Property<String> apiKey, ProxyConfiguration proxy, String baseUrl) throws IllegalVariableEvaluationException, IOException {
+    public static Resend create(RunContext runContext, Property<String> apiKey, ProxyConfiguration proxy) throws IllegalVariableEvaluationException {
         var rApiKey = runContext.render(apiKey).as(String.class).orElseThrow(() -> new IllegalArgumentException("'apiKey' is required"));
 
         var rAddress = proxy == null ? null : runContext.render(proxy.getAddress()).as(String.class).filter(a -> !a.isBlank()).orElse(null);
         if (rAddress == null) {
-            return baseUrl == null ? new Resend(rApiKey) : build(rApiKey, new OkHttpClient(), baseUrl);
+            return new Resend(rApiKey);
         }
 
         var rType = runContext.render(proxy.getType()).as(Proxy.Type.class).orElse(Proxy.Type.DIRECT);
@@ -53,21 +49,16 @@ public final class ResendClientFactory {
             .proxy(new Proxy(rType, InetSocketAddress.createUnresolved(rAddress, rPort)));
 
         if (rUsername != null) {
-            var credentials = Credentials.basic(rUsername, rPassword);
+            var credentials = Credentials.basic(rUsername, rPassword, StandardCharsets.UTF_8);
             okHttp.proxyAuthenticator((route, response) -> {
                 // Already answered once: credentials are wrong, stop instead of looping.
                 if (response.request().header(PROXY_AUTHORIZATION) != null) {
-                    return null;
+                    throw new IOException("Proxy rejected the credentials; check `proxy.username` and `proxy.password`.");
                 }
                 return response.request().newBuilder().header(PROXY_AUTHORIZATION, credentials).build();
             });
         }
 
-        return build(rApiKey, okHttp.build(), baseUrl);
-    }
-
-    private static Resend build(String apiKey, OkHttpClient okHttp, String baseUrl) {
-        var client = baseUrl == null ? new HttpClient(okHttp) : new HttpClient(okHttp, baseUrl);
-        return Resend.builder().apiKey(apiKey).httpClient(client).build();
+        return Resend.builder().apiKey(rApiKey).httpClient(new HttpClient(okHttp.build())).build();
     }
 }

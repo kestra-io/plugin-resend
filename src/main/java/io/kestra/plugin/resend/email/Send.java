@@ -250,14 +250,15 @@ public class Send extends Task implements RunnableTask<Send.Output> {
         description = """
             Optional HTTP or SOCKS proxy used to reach the Resend API. Set `type` explicitly to `HTTP` or `SOCKS` \
             (it defaults to `DIRECT`, which is rejected when `address` is set) and provide `address` and `port`. \
-            `username` and `password` enable Basic proxy authentication and are only supported for `HTTP` proxies."""
+            `username` and `password` enable Basic proxy authentication and are only supported for `HTTP` proxies. \
+            Without `proxy`, the task connects directly and does not use global or JVM proxy settings."""
     )
     @PluginProperty(group = "connection")
     private ProxyConfiguration proxy;
 
     @Override
     public Output run(RunContext runContext) throws Exception {
-        Resend resend = ResendClientFactory.create(runContext, apiKey, proxy);
+        var resend = ResendClientFactory.create(runContext, apiKey, proxy);
 
         CreateEmailOptions.Builder params = CreateEmailOptions.builder()
             .from(runContext.render(from).as(String.class).orElseThrow())
