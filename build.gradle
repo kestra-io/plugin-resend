@@ -53,6 +53,7 @@ dependencies {
 
     // resend
     api 'com.resend:resend-java:4.31.0'
+    implementation 'com.squareup.okhttp3:okhttp-jvm:5.4.0'
 }
 
 

@@ -7,6 +7,7 @@ import com.resend.Resend;
 import com.resend.services.domains.model.CreateDomainOptions;
 import com.resend.services.domains.model.CreateDomainResponse;
 
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
 import io.kestra.core.models.property.Property;
@@ -14,6 +15,7 @@ import io.kestra.core.models.tasks.RunnableTask;
 import io.kestra.core.models.tasks.Task;
 import io.kestra.core.runners.RunContext;
 import io.kestra.core.serializers.JacksonMapper;
+import io.kestra.plugin.resend.ResendClientFactory;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
@@ -96,9 +98,20 @@ public class Create extends Task implements RunnableTask<Create.Output> {
     @PluginProperty(group = "destination")
     private Property<String> customReturnPath;
 
+    @Schema(
+        title = "Proxy configuration",
+        description = """
+            Optional HTTP or SOCKS proxy used to reach the Resend API. Set `type` explicitly to `HTTP` or `SOCKS` \
+            (it defaults to `DIRECT`, which is rejected when `address` is set) and provide `address` and `port`. \
+            `username` and `password` enable Basic proxy authentication and are only supported for `HTTP` proxies. \
+            Without `proxy`, the task connects directly and does not apply Kestra's global proxy settings (standard JVM proxy settings such as `-Dhttps.proxyHost` still apply)."""
+    )
+    @PluginProperty(group = "connection")
+    private ProxyConfiguration proxy;
+
     @Override
     public Output run(RunContext runContext) throws Exception {
-        Resend resend = new Resend(runContext.render(apiKey).as(String.class).orElseThrow());
+        var resend = ResendClientFactory.create(runContext, apiKey, proxy);
 
         CreateDomainOptions options = CreateDomainOptions.builder()
             .name(runContext.render(name).as(String.class).orElseThrow())
