@@ -104,7 +104,7 @@ public class Create extends Task implements RunnableTask<Create.Output> {
             Optional HTTP or SOCKS proxy used to reach the Resend API. Set `type` explicitly to `HTTP` or `SOCKS` \
             (it defaults to `DIRECT`, which is rejected when `address` is set) and provide `address` and `port`. \
             `username` and `password` enable Basic proxy authentication and are only supported for `HTTP` proxies. \
-            Without `proxy`, the task connects directly and does not use global or JVM proxy settings."""
+            Without `proxy`, the task connects directly and does not apply Kestra's global proxy settings (standard JVM proxy settings such as `-Dhttps.proxyHost` still apply)."""
     )
     @PluginProperty(group = "connection")
     private ProxyConfiguration proxy;

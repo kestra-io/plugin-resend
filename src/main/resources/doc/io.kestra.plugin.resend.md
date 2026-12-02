@@ -14,7 +14,7 @@ Set `apiKey` to your Resend API key (found in the Resend dashboard under API Key
 
 ## Proxy
 
-Both tasks accept an optional `proxy`. Set `type` explicitly to `HTTP` (or `SOCKS` without credentials); it defaults to `DIRECT`, which is rejected when `address` is set. Basic authentication is only supported for `HTTP` proxies. Without `proxy`, the task connects directly and ignores global or JVM proxy settings.
+Both tasks accept an optional `proxy`. Set `type` explicitly to `HTTP` (or `SOCKS` without credentials); it defaults to `DIRECT`, which is rejected when `address` is set. Basic authentication is only supported for `HTTP` proxies. Without `proxy`, the task connects directly and does not apply Kestra's global proxy settings (standard JVM proxy settings such as `-Dhttps.proxyHost` still apply).
 
 ```yaml
 proxy:
