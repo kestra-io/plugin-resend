@@ -52,8 +52,8 @@ dependencies {
     compileOnly group: "io.kestra", name: "script", version: kestraVersion
 
     // resend
-    api 'com.resend:resend-java:4.31.0'
-    implementation 'com.squareup.okhttp3:okhttp-jvm:5.4.0'
+    api 'com.resend:resend-java:4.32.0'
+    implementation 'com.squareup.okhttp3:okhttp-jvm:5.5.1'
 }
 
 
