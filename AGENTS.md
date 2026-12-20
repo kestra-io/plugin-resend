@@ -3,7 +3,7 @@
 ## What
 
 - Provides plugin components under `io.kestra.plugin.resend`.
-- Includes classes such as `Create`, `Send`.
+- Includes classes such as `Create`, `Get`, `Send`.
 
 ## Why
 
@@ -26,6 +26,7 @@ Infrastructure dependencies (Docker Compose services):
 ### Key Plugin Classes
 
 - `io.kestra.plugin.resend.domain.Create`
+- `io.kestra.plugin.resend.email.Get`
 - `io.kestra.plugin.resend.email.Send`
 
 ### Project Structure
