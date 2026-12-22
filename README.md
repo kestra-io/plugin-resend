@@ -46,7 +46,7 @@
 ## What
 
 - Provides plugin components under `io.kestra.plugin.resend`.
-- Includes classes such as `Create`, `Send`.
+- Includes classes such as `Create`, `Get`, `Send`.
 
 ## Documentation
 * Full documentation can be found under: [kestra.io/docs](https://kestra.io/docs)

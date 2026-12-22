@@ -22,6 +22,7 @@ import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContextFactory;
 import io.kestra.core.utils.IdUtils;
 import io.kestra.plugin.resend.domain.Create;
+import io.kestra.plugin.resend.email.Get;
 import io.kestra.plugin.resend.email.Send;
 
 import jakarta.inject.Inject;
@@ -46,7 +47,8 @@ class ResendClientFactoryTest {
     @BeforeEach
     void startProxy() throws IOException {
         server = new ServerSocket(0, 10, InetAddress.getLoopbackAddress());
-        var acceptor = new Thread(() -> {
+        var acceptor = new Thread(() ->
+        {
             while (!server.isClosed()) {
                 try {
                     var socket = server.accept();
@@ -105,6 +107,26 @@ class ResendClientFactoryTest {
     }
 
     @Test
+    void getConnectsThroughProxyWithPreemptiveAuth() {
+        var task = Get.builder()
+            .id(IdUtils.create())
+            .type(Get.class.getName())
+            .apiKey(Property.ofValue("re_key"))
+            .emailId(Property.ofValue("49a3999c-0ce1-4ea6-ab68-afcd6dc2e794"))
+            .proxy(proxy(USER, PASSWORD))
+            .build();
+
+        var e = assertThrows(Exception.class, () -> task.run(runContextFactory.of()));
+
+        assertThat(messages(e), not(containsString("proxy.username")));
+        assertThat(connectRequests, not(empty()));
+        assertThat(connectRequests, everyItem(startsWith("CONNECT api.resend.com:443")));
+        assertThat(proxyAuthHeaders, not(empty()));
+        assertThat(proxyAuthHeaders, hasSize(connectRequests.size()));
+        assertThat(proxyAuthHeaders, everyItem(is(basic(USER, PASSWORD))));
+    }
+
+    @Test
     void wrongPasswordFailsOnceWithActionableMessage() {
         var task = send(proxy(USER, "wrong-pass"));
 
@@ -125,8 +147,10 @@ class ResendClientFactoryTest {
             .port(Property.ofValue(3128))
             .build();
 
-        var e = assertThrows(IllegalArgumentException.class,
-            () -> ResendClientFactory.create(runContextFactory.of(), Property.ofValue("re_key"), proxy));
+        var e = assertThrows(
+            IllegalArgumentException.class,
+            () -> ResendClientFactory.create(runContextFactory.of(), Property.ofValue("re_key"), proxy)
+        );
 
         assertThat(e.getMessage(), containsString("proxy.type"));
     }
@@ -138,8 +162,10 @@ class ResendClientFactoryTest {
             .address(Property.ofValue("localhost"))
             .build();
 
-        var e = assertThrows(IllegalArgumentException.class,
-            () -> ResendClientFactory.create(runContextFactory.of(), Property.ofValue("re_key"), proxy));
+        var e = assertThrows(
+            IllegalArgumentException.class,
+            () -> ResendClientFactory.create(runContextFactory.of(), Property.ofValue("re_key"), proxy)
+        );
 
         assertThat(e.getMessage(), containsString("proxy.port"));
     }
@@ -154,8 +180,10 @@ class ResendClientFactoryTest {
             .password(Property.ofValue(PASSWORD))
             .build();
 
-        var e = assertThrows(IllegalArgumentException.class,
-            () -> ResendClientFactory.create(runContextFactory.of(), Property.ofValue("re_key"), proxy));
+        var e = assertThrows(
+            IllegalArgumentException.class,
+            () -> ResendClientFactory.create(runContextFactory.of(), Property.ofValue("re_key"), proxy)
+        );
 
         assertThat(e.getMessage(), containsString("HTTP proxies"));
         assertThat(e.getMessage(), not(containsString(PASSWORD)));
