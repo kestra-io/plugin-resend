@@ -1,5 +1,6 @@
 package io.kestra.plugin.resend.email;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -72,7 +73,7 @@ class GetTest {
             assertThat(output.getSubject(), is("Invoice #1042"));
             assertThat(output.getHtml(), is("<p>Hello</p>"));
             assertThat(output.getText(), is("Hello"));
-            assertThat(output.getCreatedAt(), is("2026-12-20T10:00:00.000Z"));
+            assertThat(output.getCreatedAt(), is(Instant.parse("2026-12-20T10:00:00.000Z")));
             assertThat(output.getLastEvent(), is("delivered"));
             assertThat(output.getMessageId(), is("<msg-id@resend.com>"));
         }
@@ -155,5 +156,37 @@ class GetTest {
         var e = assertThrows(IllegalArgumentException.class, () -> task("../domains").run(runContextFactory.of()));
 
         assertThat(e.getMessage(), containsString("emailId"));
+    }
+
+    @Test
+    void getParsesShortOffsetCreatedAt() throws Exception {
+        var email = new Email();
+        email.setId(EMAIL_ID);
+        email.setCreatedAt("2026-12-20 10:00:00.000+00");
+
+        var mockEmails = mock(Emails.class);
+        when(mockEmails.get(EMAIL_ID)).thenReturn(email);
+
+        try (var ignored = mockConstruction(Resend.class, (mock, context) -> when(mock.emails()).thenReturn(mockEmails))) {
+            var output = task(EMAIL_ID).run(runContextFactory.of());
+
+            assertThat(output.getCreatedAt(), is(Instant.parse("2026-12-20T10:00:00.000Z")));
+        }
+    }
+
+    @Test
+    void getFailsOnInvalidCreatedAt() throws Exception {
+        var email = new Email();
+        email.setId(EMAIL_ID);
+        email.setCreatedAt("not-a-timestamp");
+
+        var mockEmails = mock(Emails.class);
+        when(mockEmails.get(EMAIL_ID)).thenReturn(email);
+
+        try (var ignored = mockConstruction(Resend.class, (mock, context) -> when(mock.emails()).thenReturn(mockEmails))) {
+            var e = assertThrows(IllegalStateException.class, () -> task(EMAIL_ID).run(runContextFactory.of()));
+
+            assertThat(e.getMessage(), containsString("createdAt"));
+        }
     }
 }

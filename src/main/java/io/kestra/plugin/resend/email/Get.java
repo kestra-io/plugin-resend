@@ -1,5 +1,8 @@
 package io.kestra.plugin.resend.email;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -146,12 +149,29 @@ public class Get extends Task implements RunnableTask<Get.Output> {
                 .subject(email.getSubject())
                 .html(email.getHtml())
                 .text(email.getText())
-                .createdAt(email.getCreatedAt())
+                .createdAt(parseCreatedAt(email.getCreatedAt()))
                 .lastEvent(email.getLastEvent())
                 .messageId(email.getMessageId())
                 .build();
         } catch (ResendException e) {
             throw new IllegalStateException("Failed to retrieve Resend email '" + rEmailId + "': " + e.getMessage(), e);
+        }
+    }
+
+    private static Instant parseCreatedAt(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+
+        var normalized = raw.trim().replace(' ', 'T');
+        if (normalized.matches(".*[+-]\\d{2}$")) {
+            normalized = normalized + ":00";
+        }
+
+        try {
+            return OffsetDateTime.parse(normalized).toInstant();
+        } catch (DateTimeParseException e) {
+            throw new IllegalStateException("Failed to parse Resend email 'createdAt' timestamp '" + raw + "'", e);
         }
     }
 
@@ -186,7 +206,7 @@ public class Get extends Task implements RunnableTask<Get.Output> {
         private final String text;
 
         @Schema(title = "Creation time")
-        private final String createdAt;
+        private final Instant createdAt;
 
         @Schema(
             title = "Latest delivery status",
